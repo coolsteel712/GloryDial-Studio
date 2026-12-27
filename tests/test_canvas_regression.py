@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import QApplication
 
 from glorydial.formats import reader
 
-SAMPLE = os.path.join(os.path.dirname(__file__), "sample_double_circle.bin")
+SAMPLE = os.path.join(os.path.dirname(__file__), "Double Circle.bin")
 
 _app = None
 
@@ -120,3 +120,54 @@ def test_repeated_moves_and_refreshes_are_stable():
     for i in range(5):
         win._on_block_moved(1, 100 + i, 200 + i)
     assert (win.project.blocks[1].x, win.project.blocks[1].y) == (104, 204)
+
+
+def test_selecting_another_block_with_stale_frame_override_does_not_crash():
+    """Regression test for segfault in QGraphicsItem::setSelected(bool):
+    selecting another block on the canvas when the previously selected block
+    had a frame_overrides entry used to trigger a synchronous scene.clear()
+    inside QGraphicsScene::selectionChanged while QGraphicsItem::setSelected
+    was still on the C++ call stack.
+    """
+    app = _get_app()
+    from PIL import Image
+    from glorydial.model.block import Block, Frame, Project, ProjectHeader
+    from glorydial.ui.main_window import MainWindow
+
+    project = Project(
+        header=ProjectHeader(),
+        device_name="Test",
+        screen_width=240,
+        screen_height=240,
+    )
+    img1 = Image.new("RGBA", (24, 24), (255, 0, 0, 255))
+    img2 = Image.new("RGBA", (24, 24), (0, 255, 0, 255))
+    project.blocks[4] = Block(
+        type_id=4,
+        x=10,
+        y=10,
+        frames=[Frame(image=img1), Frame(image=img2)],
+        animation_speed=10,
+    )
+    project.blocks[17] = Block(
+        type_id=17,
+        x=80,
+        y=80,
+        frames=[Frame(image=img2)],
+    )
+
+    win = MainWindow()
+    win.project = project
+    win._refresh_all()
+
+    win.simulation_panel.state.frame_overrides[4] = 1
+    win.canvas._scene.items_by_block[4].setSelected(True)
+    app.processEvents()
+
+    # Selecting another block must not destroy items mid-setSelected.
+    win.canvas._scene.clearSelection()
+    win.canvas._scene.items_by_block[17].setSelected(True)
+    app.processEvents()
+
+    assert 4 not in win.simulation_panel.state.frame_overrides
+    assert win._selected_type_ids == [17]

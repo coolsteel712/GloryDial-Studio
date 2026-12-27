@@ -2,7 +2,7 @@ import os
 
 from glorydial.formats import reader
 
-SAMPLE = os.path.join(os.path.dirname(__file__), "sample_double_circle.bin")
+SAMPLE = os.path.join(os.path.dirname(__file__), "Double Circle.bin")
 
 
 def test_crc_mismatch_produces_warning_not_failure(tmp_path):

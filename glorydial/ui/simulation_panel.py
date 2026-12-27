@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QPushButton,
     QSlider,
     QSpinBox,
@@ -56,8 +57,14 @@ class SimulationPanel(QWidget):
         sensors_box = QGroupBox("Sensors && Activity")
         sform = QFormLayout(sensors_box)
         self.battery_slider = self._make_slider(0, 100, self.state.battery_percent)
-        self.battery_slider.valueChanged.connect(lambda v: self._update_field("battery_percent", v))
-        sform.addRow("Battery %", self.battery_slider)
+        self.battery_label = QLabel(f"{self.state.battery_percent}%")
+        self.battery_label.setMinimumWidth(38)
+        self.battery_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.battery_slider.valueChanged.connect(self._on_battery_changed)
+        battery_row = QHBoxLayout()
+        battery_row.addWidget(self.battery_slider, 1)
+        battery_row.addWidget(self.battery_label)
+        sform.addRow("Battery %", battery_row)
 
         self.connected_check = QCheckBox("Connected")
         self.connected_check.setChecked(self.state.connected)
@@ -107,6 +114,10 @@ class SimulationPanel(QWidget):
         s.setValue(val)
         return s
 
+    def _on_battery_changed(self, value: int) -> None:
+        self.battery_label.setText(f"{value}%")
+        self._update_field("battery_percent", value)
+
     def _update_field(self, field: str, value) -> None:
         if self._updating:
             return
@@ -121,12 +132,17 @@ class SimulationPanel(QWidget):
         self.changed.emit(self.state)
 
     def _on_live_toggled(self, checked) -> None:
-        if checked:
+        is_live = bool(checked)
+        self.state.is_live = is_live
+        self.state.anim_elapsed_ms = 0
+        self.state.anim_frames.clear()
+        if is_live:
             self._live_timer.start()
             self.datetime_edit.setEnabled(False)
         else:
             self._live_timer.stop()
             self.datetime_edit.setEnabled(True)
+        self.changed.emit(self.state)
 
     def _tick_live(self) -> None:
         self.state.dt = datetime.now()

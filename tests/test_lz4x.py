@@ -2,7 +2,7 @@ import os
 
 from glorydial.formats import lz4x
 
-SAMPLE = os.path.join(os.path.dirname(__file__), "sample_double_circle.bin")
+SAMPLE = os.path.join(os.path.dirname(__file__), "Double Circle.bin")
 
 
 def test_decode_real_rgb565_frame_from_sample():

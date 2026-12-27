@@ -13,7 +13,7 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from PIL import Image
+from PIL import Image, ImageColor
 
 from . import block_schema
 
@@ -47,6 +47,64 @@ class Frame:
 
 
 @dataclass
+class TextLayerConfig:
+    """Editor metadata for font-rendered non-graphic layers.
+
+    Stored in a sidecar .json file alongside the .bin; never written into
+    the .bin itself (the .bin always receives the rendered RGBA frames).
+    """
+
+    enabled: bool = False
+    font_source: str = "system"  # "system" or "folder"
+    font_file: str = ""  # relative path / zip entry label when font_source == "folder"
+    font_family: str = "Sans Serif"
+    font_size: int = 32  # pixels
+    color: str = "#FFFFFF"
+    bg_color: Optional[str] = None  # None = transparent, "#RRGGBB" = solid fill
+    antialias: bool = True
+    auto_size: bool = True
+    tight_bounds: bool = False  # Ignore font line height; use rendered glyph pixel bbox
+    h_align: str = "center"  # "left", "center", "right", "justify"
+    v_align: str = "middle"  # "top", "middle", "bottom"
+    width: int = 0
+    height: int = 0
+    frame_texts: List[str] = field(default_factory=list)
+    frame_colors: List[Optional[str]] = field(default_factory=list)
+    frame_sizes: List[Optional[int]] = field(default_factory=list)
+
+    def effective_color(self, index: int) -> str:
+        if 0 <= index < len(self.frame_colors) and self.frame_colors[index]:
+            return str(self.frame_colors[index])
+        return self.color
+
+    def effective_size(self, index: int) -> int:
+        if 0 <= index < len(self.frame_sizes) and self.frame_sizes[index] is not None:
+            return max(1, int(self.frame_sizes[index]))
+        return max(1, int(self.font_size))
+
+    def copy(self) -> "TextLayerConfig":
+        return TextLayerConfig(
+            enabled=self.enabled,
+            font_source=self.font_source,
+            font_file=self.font_file,
+            font_family=self.font_family,
+            font_size=self.font_size,
+            color=self.color,
+            bg_color=self.bg_color,
+            antialias=self.antialias,
+            auto_size=self.auto_size,
+            tight_bounds=self.tight_bounds,
+            h_align=self.h_align,
+            v_align=self.v_align,
+            width=self.width,
+            height=self.height,
+            frame_texts=list(self.frame_texts),
+            frame_colors=list(self.frame_colors),
+            frame_sizes=list(self.frame_sizes),
+        )
+
+
+@dataclass
 class Block:
     """One block/layer of the watch face.
 
@@ -69,7 +127,11 @@ class Block:
 
     # Editor-only convenience state (never written to the .bin):
     visible: bool = True  # ClockFaceEdit's "isLookImage" show/hide toggle
+    locked: bool = False  # Prevents accidental selection/editing on canvas & properties
     digit_glyph_offset: int = 0
+    weekday_monday_frame: int = 1  # Preview-only frame index for Monday (default 1 = SUN..SAT)
+    text_config: Optional[TextLayerConfig] = None
+    background_color: Optional[str] = None
     """Only meaningful for compound multi-digit blocks (see
     model.block_schema.compound_digit_count and
     rendering/simulation.py). Neither ReadBinFile.java nor
@@ -93,6 +155,21 @@ class Block:
     @property
     def is_hand(self) -> bool:
         return block_schema.is_hand(self.type_id)
+
+    @property
+    def uses_background_color(self) -> bool:
+        return (
+            self.type_id == block_schema.BACKGROUND_ID
+            and not self.frames
+            and bool(self.background_color)
+        )
+
+    def solid_background_image(self, width: int, height: int) -> Optional[Image.Image]:
+        if not self.uses_background_color or width <= 0 or height <= 0:
+            return None
+        rgb = ImageColor.getrgb(self.background_color)
+        rgba = (rgb[0], rgb[1], rgb[2], 255)
+        return Image.new("RGBA", (width, height), rgba)
 
     @property
     def images_count(self) -> int:
@@ -169,6 +246,7 @@ class Project:
             arrow_full_length=defaults.arrow_full_length,
             arrow_length_to_center=defaults.arrow_length_to_center,
             arrow_width=defaults.arrow_width,
+            visible=(type_id != block_schema.PREVIEW_ID),
         )
         self.blocks[type_id] = blk
         return blk
@@ -202,6 +280,21 @@ class Project:
         non_hands = sorted((b for b in self.blocks.values() if not b.is_hand and b.type_id not in block_schema.RENDER_SKIP_IDS), key=lambda b: b.type_id)
         hands = sorted((b for b in self.blocks.values() if b.is_hand), key=lambda b: b.type_id)
         return non_hands + hands
+
+    def layer_panel_blocks(self) -> List[Block]:
+        """Display order for the Layers panel (top-to-bottom):
+        Preview at the very top (not drawn on the live canvas), then
+        front-to-back canvas stacking (hands desc, non-hands desc),
+        then Background at the bottom."""
+        out: List[Block] = []
+        preview = self.blocks.get(block_schema.PREVIEW_ID)
+        if preview is not None:
+            out.append(preview)
+        out.extend(reversed(self.render_order_blocks()))
+        bg = self.background_block()
+        if bg is not None:
+            out.append(bg)
+        return out
 
     def background_block(self) -> Optional[Block]:
         return self.blocks.get(block_schema.BACKGROUND_ID)

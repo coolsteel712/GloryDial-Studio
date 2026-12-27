@@ -6,7 +6,7 @@ from PIL import Image
 from glorydial.formats import reader, writer
 from glorydial.model.block import Frame
 
-SAMPLE = os.path.join(os.path.dirname(__file__), "sample_double_circle.bin")
+SAMPLE = os.path.join(os.path.dirname(__file__), "Double Circle.bin")
 
 
 def test_open_then_immediately_save_stays_structurally_valid(tmp_path):

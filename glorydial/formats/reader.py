@@ -177,6 +177,7 @@ def read_bin_bytes(data: bytes) -> Tuple[Project, ValidationReport]:
             arrow_width=d.arrow_width,
             frames=frames,
             digit_glyph_offset=_default_digit_glyph_offset(block_name, d.images_count),
+            visible=(d.type_id != block_schema.PREVIEW_ID),
         )
         if d.type_id in project.blocks:
             report.warn(f"Duplicate block type id {d.type_id} ('{block_name}') found in file; keeping the last one.")

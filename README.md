@@ -1,6 +1,6 @@
 # GloryDial Studio
 
-<img width="1442" height="1347" alt="Screenshot 2026-11-03 191156" src="https://github.com/user-attachments/assets/de827cee-1bb1-4a3f-9005-801c0d6568ef" />
+<img width="1600" height="852" alt="GloryDial Studio screenshot" src="docs/screenshot.png" />
 
 Open-source watch face editor for UTE/GloryFit-compatible .bin watch faces, with support for multiple devices and compression versions.
 
@@ -25,6 +25,27 @@ GloryDial Studio is designed to provide a more capable and user-friendly alterna
 * Compatible with ClockFaceEdit
 * Designed to support multiple watch/firmware formats rather than being locked to a single device
 * Modern desktop interface built with Python and PyQt6
+
+---
+
+## Editor Overview & Shortcuts
+
+* **Canvas & Alignment:** Zoom (`Ctrl+Wheel`, `Ctrl+1` to fit), middle-mouse pan, marquee multi-selection, arrow-key nudging, and alignment relative to **Canvas**, **Selection**, or **Key layer**.
+* **Layers & Frames:** Front-to-back layer stack with visibility/lock toggles, multi-select batch editing, drag-and-drop image import and frame reordering, and live animation preview.
+* **Font / Text Rendering:** Render digits, dates, and labels directly from system or local folder fonts with auto-sizing, glyph-bounds fitting, alignment, and per-frame text customization.
+* **Live Simulation & Export:** Preview watch faces with live system time, battery readout, and animated backgrounds; export the canvas as a PNG preview (`Ctrl+Shift+E`) or save `.bin` with an automatic `.json` sidecar for non-binary editor metadata.
+* **Full Undo / Redo & Workspace Persistence:** Undo/redo across moves, properties, layers, frames, and text settings, plus saved dock layouts, unsaved-changes prompts, and a built-in **Device Manager**.
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl+1` / `Ctrl+Wheel` | Fit canvas / zoom under cursor |
+| `Ctrl+A` / `Escape` | Select all / clear selection |
+| Arrow keys / `Delete` | Nudge / delete selected blocks |
+| `V` / `L` / `Ctrl+D` | Toggle visible / lock / duplicate *(in Layers panel)* |
+| `Ctrl+Shift+E` | Export preview as PNG |
+| `Ctrl+W` / `Ctrl+Q` | Close file / exit |
+
+For full details on panels, font rendering, sidecar `.json` persistence, and shortcuts, see the **[Editor Guide](docs/editor-guide.md)**.
 
 ---
 

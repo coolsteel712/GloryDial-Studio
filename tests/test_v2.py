@@ -4,7 +4,7 @@ import numpy as np
 
 from glorydial.formats import reader, writer
 
-SAMPLE = os.path.join(os.path.dirname(__file__), "sample_double_circle.bin")
+SAMPLE = os.path.join(os.path.dirname(__file__), "Double Circle.bin")
 
 
 def test_v2_header_fields():

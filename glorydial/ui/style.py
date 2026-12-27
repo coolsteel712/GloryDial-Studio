@@ -59,12 +59,19 @@ QMenu {{
     border: 1px solid #33343c;
     padding: 4px;
 }}
+QMenu::icon {{
+    padding-left: 8px;
+}}
 QMenu::item {{
     padding: 5px 24px 5px 12px;
     border-radius: 4px;
 }}
 QMenu::item:selected {{
     background-color: {ACCENT};
+}}
+QMenu::item:disabled {{
+    color: #9a9ba3;
+    background-color: transparent;
 }}
 QStatusBar {{
     background-color: #23242a;

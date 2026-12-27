@@ -29,10 +29,11 @@ from __future__ import annotations
 from typing import Dict, List
 
 import numpy as np
+from PIL import Image
 
 from ..image_codec import argb6666, rgb565
 from ..model import block_schema
-from ..model.block import Block, Project
+from ..model.block import Block, Frame, Project
 from . import descriptor as desc_mod
 from . import dedup
 from . import header as header_mod
@@ -52,21 +53,24 @@ def validate_project(project: Project, version: int) -> ValidationReport:
 
     if version == 2:
         report.warn(
-            "Compression V2 reproduces two confirmed data-corruption bugs present "
-            "in ClockFaceEdit's own reference implementation (Frame.java): (1) the "
-            "last scanline of every RLE-compressed frame is often decoded "
-            "incorrectly on re-import, and (2) any run of pixels that gets grouped "
-            "by its 'packingChainPixels' optimization with a repeat-count greater "
-            "than 1 can substitute the wrong pixel value. Both were confirmed "
-            "against real image data during development - see formats/rle.py for "
-            "the full analysis. GloryDial Studio reproduces this exactly for "
-            "compatibility rather than silently 'fixing' the format. Prefer V1 "
-            "(always lossless) or V3/V4 (validated byte-exact against real device "
-            "exports) unless a specific device requires V2."
+            "Compression V2 reproduces a known quirk in ClockFaceEdit's reference "
+            "decoder (Frame.java): the last scanline of every RLE-compressed frame "
+            "can be decoded incorrectly on re-import due to an unguarded offset-table "
+            "lookahead (see formats/rle.py). Note: ClockFaceEdit's original "
+            "'packingChainPixels' pixel-substitution bug has been fixed in GloryDial "
+            "Studio's V2 encoder. Prefer V1 (always lossless) or V3/V4 (validated "
+            "byte-exact against real device exports) unless a specific device requires V2."
         )
 
     for block in project.blocks.values():
+        if not block.visible and block.type_id != block_schema.PREVIEW_ID:
+            continue
         if not block.frames:
+            if block.uses_background_color and version in (3, 4) and project.screen_width % 2 != 0:
+                report.error(
+                    f"'{block.name}' solid background is {project.screen_width} pixels wide. "
+                    f"Compression version {version} requires an even image width."
+                )
             continue
         w0, h0 = block.frames[0].width, block.frames[0].height
         for i, frame in enumerate(block.frames):
@@ -95,7 +99,24 @@ def validate_project(project: Project, version: int) -> ValidationReport:
     return report
 
 
+def _composite_on_black(image: Image.Image) -> Image.Image:
+    """Alpha-composite an RGBA image onto an opaque black background."""
+    rgba = image.convert("RGBA")
+    bg = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
+    return Image.alpha_composite(bg, rgba)
+
+
+def _is_enabled_text_layer(block: Block) -> bool:
+    return block.text_config is not None and block.text_config.enabled
+
+
+def _is_transparent_text_layer(block: Block) -> bool:
+    return _is_enabled_text_layer(block) and not block.text_config.bg_color
+
+
 def _pack_v1_or_v2_frame(image, block: Block, version: int) -> bytes:
+    if _is_transparent_text_layer(block):
+        image = _composite_on_black(image)
     raw = rgb565.pack_big_endian(image)
     if version == 1:
         return raw
@@ -150,7 +171,10 @@ def compile_bin(project: Project, version: int) -> bytes:
     report = validate_project(project, version)
     report.raise_if_errors()
 
-    ordered = project.ordered_blocks_for_compile()
+    ordered = [
+        b for b in project.ordered_blocks_for_compile()
+        if b.visible or b.type_id == block_schema.PREVIEW_ID
+    ]
     representative_of = dedup.group_shared_resources(ordered)
 
     descriptor_bytes: List[bytes] = []
@@ -165,11 +189,17 @@ def compile_bin(project: Project, version: int) -> bytes:
         representative_id = representative_of.get(block.type_id, block.type_id)
         is_representative = representative_id == block.type_id
 
+        effective_frames = block.frames
+        if block.uses_background_color:
+            bg_img = block.solid_background_image(project.screen_width, project.screen_height)
+            if bg_img is not None:
+                effective_frames = [Frame(bg_img)]
+
         if not is_representative:
             start_address = resolved_address[representative_id]
         else:
             start_address = cursor
-            for frame in block.frames:
+            for frame in effective_frames:
                 if version in (3, 4):
                     frame_bytes = _pack_lz4_frame(frame.image, cursor, version)
                 else:
@@ -177,16 +207,21 @@ def compile_bin(project: Project, version: int) -> bytes:
                 resource_bytes += frame_bytes
                 cursor += len(frame_bytes)
 
+        black_is_transparent = (
+            True
+            if version in (1, 2) and _is_transparent_text_layer(block)
+            else block.black_is_transparent
+        )
         desc = desc_mod.BlockDescriptor(
             type_id=block.type_id,
-            width=block.width,
+            width=effective_frames[0].width if effective_frames else 0,
             start_address=start_address,
-            height=block.height,
+            height=effective_frames[0].height if effective_frames else 0,
             x=block.x,
             y=block.y,
             animation_speed=block.animation_speed,
-            images_count=block.images_count,
-            black_is_transparent=block.black_is_transparent,
+            images_count=len(effective_frames),
+            black_is_transparent=black_is_transparent,
             arrow_full_length=block.arrow_full_length if block.is_hand else 0,
             arrow_length_to_center=block.arrow_length_to_center if block.is_hand else 0,
             arrow_width=block.arrow_width if block.is_hand else 0,

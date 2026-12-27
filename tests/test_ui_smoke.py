@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QApplication
 
 from glorydial.formats import reader
 
-SAMPLE = os.path.join(os.path.dirname(__file__), "sample_double_circle.bin")
+SAMPLE = os.path.join(os.path.dirname(__file__), "Double Circle.bin")
 
 _app = None
 

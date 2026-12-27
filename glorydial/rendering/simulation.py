@@ -42,7 +42,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from ..model import block_schema
 from ..model.block import Block
@@ -61,9 +61,32 @@ class SimState:
     temperature: int = 21
     use_celsius: bool = True
     use_12_hour: bool = False
+    is_live: bool = False
+    anim_elapsed_ms: int = 0
+    anim_frames: Dict[str, int] = field(default_factory=dict)
+    frame_overrides: Dict[int, int] = field(default_factory=dict)
 
     def clone(self) -> "SimState":
-        return SimState(**self.__dict__)
+        data = dict(self.__dict__)
+        data["anim_frames"] = dict(self.anim_frames)
+        data["frame_overrides"] = dict(self.frame_overrides)
+        return SimState(**data)
+
+
+def animation_speed_to_fps(speed: int) -> float:
+    """Convert device animation_speed to real-device FPS.
+
+    Calibrated from hardware testing:
+      - speed <= 0  -> 0.0 FPS
+      - speed == 1  -> 1.0 FPS
+      - 1..100      -> linear interpolation from 1.0 FPS to 8.0 FPS
+      - > 100       -> linear scaling at 8 FPS per 100 (e.g. 200 -> 16.0 FPS)
+    """
+    if speed <= 0:
+        return 0.0
+    if speed <= 100:
+        return 1.0 + (speed - 1) * (7.0 / 99.0)
+    return speed * 0.08
 
 
 def _digit(value: int, place: int) -> int:
@@ -114,7 +137,7 @@ _RESOLVERS = {
     "MonthOnesDigits": lambda b, s: _digit(s.dt.month, 0),
     "DayTensDigits": lambda b, s: _digit(s.dt.day, 1),
     "DayOnesDigits": lambda b, s: _digit(s.dt.day, 0),
-    "DaysOfWeek": lambda b, s: s.dt.weekday(),
+    "DaysOfWeek": lambda b, s: _days_of_week_frame(b, s),
     "YearThousandsDigits": lambda b, s: _digit(s.dt.year, 3),
     "YearHundredsDigits": lambda b, s: _digit(s.dt.year, 2),
     "YearTensDigits": lambda b, s: _digit(s.dt.year, 1),
@@ -146,6 +169,8 @@ _RESOLVERS = {
     "CaloriesImages": lambda b, s: 0,
     "CaloriesImages2": lambda b, s: 0,
     "KilometresImages": lambda b, s: 0,
+    "Background": lambda b, s: _background_frame(b, s),
+    "Animation": lambda b, s: _background_frame(b, s),
 }
 
 
@@ -178,11 +203,26 @@ _COMPOUND_VALUE_RESOLVERS = {
 }
 
 
+def _days_of_week_frame(block: Block, sim: SimState) -> int:
+    monday = max(0, int(block.weekday_monday_frame))
+    bank_start = (monday // 7) * 7
+    return bank_start + ((sim.dt.weekday() + (monday % 7)) % 7)
+
+
 def _battery_frame(block: Block, sim: SimState) -> int:
     if block.images_count <= 1:
         return 0
     idx = int(sim.battery_percent / 100.0 * (block.images_count - 1))
     return idx
+
+
+def _background_frame(block: Block, sim: SimState) -> int:
+    if not sim.is_live or block.images_count <= 1 or block.animation_speed <= 0:
+        return 0
+    if block.name in sim.anim_frames:
+        return sim.anim_frames[block.name] % block.images_count
+    fps = animation_speed_to_fps(block.animation_speed)
+    return int((sim.anim_elapsed_ms * fps) // 1000) % block.images_count
 
 
 def resolve_frame_index(block: Block, sim: SimState) -> int:
@@ -192,6 +232,8 @@ def resolve_frame_index(block: Block, sim: SimState) -> int:
     also handles compound multi-digit blocks correctly."""
     if block.images_count == 0:
         return 0
+    if not sim.is_live and block.type_id in sim.frame_overrides:
+        return _clamp_index(int(sim.frame_overrides[block.type_id]), block.images_count)
     resolver = _RESOLVERS.get(block.name)
     if resolver is None:
         return 0
@@ -216,6 +258,9 @@ def resolve_display_frame_indices(block: Block, sim: SimState) -> List[int]:
     if block.images_count == 0:
         return [0]
     n = block_schema.compound_digit_count(block.name)
+    if not sim.is_live and block.type_id in sim.frame_overrides:
+        idx = _clamp_index(int(sim.frame_overrides[block.type_id]), block.images_count)
+        return [idx] * (n if n is not None else 1)
     if n is None:
         return [resolve_frame_index(block, sim)]
     resolver = _COMPOUND_VALUE_RESOLVERS.get(block.name)

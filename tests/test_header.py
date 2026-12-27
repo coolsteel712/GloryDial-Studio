@@ -4,7 +4,7 @@ import zlib
 
 from glorydial.formats import header
 
-SAMPLE = os.path.join(os.path.dirname(__file__), "sample_double_circle.bin")
+SAMPLE = os.path.join(os.path.dirname(__file__), "Double Circle.bin")
 
 
 def test_parse_header_matches_known_sample_values():

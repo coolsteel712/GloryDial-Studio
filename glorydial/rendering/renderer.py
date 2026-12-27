@@ -67,12 +67,17 @@ def render(project: Project, sim: SimState) -> Image.Image:
     canvas = Image.new("RGBA", (project.screen_width, project.screen_height), (0, 0, 0, 255))
 
     bg = project.background_block()
-    if bg is not None and bg.visible and bg.frames:
-        bg_image = _frame_image(bg, sim)
-        if bg_image is not None:
-            if bg_image.size != canvas.size:
-                bg_image = bg_image.resize(canvas.size, Image.NEAREST)
-            canvas.paste(bg_image, (0, 0), bg_image)
+    if bg is not None and bg.visible:
+        if bg.frames:
+            bg_image = _frame_image(bg, sim)
+            if bg_image is not None:
+                if bg_image.size != canvas.size:
+                    bg_image = bg_image.resize(canvas.size, Image.NEAREST)
+                canvas.paste(bg_image, (0, 0), bg_image)
+        elif bg.uses_background_color:
+            bg_image = bg.solid_background_image(project.screen_width, project.screen_height)
+            if bg_image is not None:
+                canvas.paste(bg_image, (0, 0), bg_image)
 
     for block in project.render_order_blocks():
         if not block.visible or not block.frames:
